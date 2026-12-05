@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Validate a finished .deb without installing or executing any package code."""
+import codecs
 import hashlib
 import io
 import json
@@ -76,7 +77,11 @@ def verify(file):
         require("User=archive-manager" in lines and "ProtectSystem=strict" in lines and
                 "NoNewPrivileges=true" in lines and not any(re.match(r"Exec.*=[+!]", s) for s in lines), "service isolation")
         with members(read("webui.bz2")) as ui:
-            require(f"版本 {version}，" in ui.extractfile("privacy.txt").read().decode(), "privacy version mismatch")
+            privacy = ui.extractfile("privacy.txt").read()
+            # TOS serves .txt files as text/plain without a charset.
+            if tuple(map(int, version.split("."))) >= (1, 0, 0):
+                require(privacy.startswith(codecs.BOM_UTF8), "privacy.txt needs a UTF-8 BOM")
+            require(f"版本 {version}，" in privacy.decode("utf-8-sig"), "privacy version mismatch")
             html = ui.extractfile("index.html").read().decode()
             for asset in re.findall(r'(?:href|src)="([^"]+)"', html):
                 require(not asset.startswith("/") and ui.getmember(asset.removeprefix("./")).isfile(), "broken asset: " + asset)

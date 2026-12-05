@@ -1178,9 +1178,8 @@ function verify(p) {
             按名称、大小和修改时间检测变化。监控解压默认只处理新到或有变化的包。当前目录的分卷需放在一起，缺卷补齐后会重新检测。单包失败会记录原因，同一版本不重复尝试。达到设定数量上限后停止。
           </p>
           <p>
-            密码保留在本页内存。刷新页面可清除密码。<a href="./privacy.txt" target="_blank" rel="noopener"
-              >隐私政策</a
-            >
+            密码保留在本页内存。刷新页面可清除密码。
+            <a :href="`./privacy.txt?v=${version}`" target="_blank" rel="noopener">隐私政策</a>
           </p>
         </div>
       </Modal>
