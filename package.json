@@ -1,0 +1,19 @@
+{
+  "name": "archive-manager",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build"
+  },
+  "dependencies": {
+    "vue": "3.5.45",
+    "@lucide/vue": "1.72.0",
+    "tos-app-core": "https://github.com/LuYifei2011/tos-app-kit/releases/download/v0.3.2/tos-app-core-0.3.2.tgz",
+    "tos-app-ui-kit": "https://github.com/LuYifei2011/tos-app-kit/releases/download/v0.3.2/tos-app-ui-kit-0.3.2.tgz"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "6.0.11",
+    "vite": "7.3.8"
+  }
+}

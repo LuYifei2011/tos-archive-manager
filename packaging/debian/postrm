@@ -1,0 +1,16 @@
+#!/bin/bash
+set -eu
+case "${1:-}" in
+remove|purge)
+    app=/usr/local/archive-manager
+    for name in data webui webui.next webui.previous; do
+        if [ -L "$app/$name" ]; then
+            rm -f -- "$app/$name"
+        elif [ -d "$app/$name" ]; then
+            rm -rf -- "$app/$name"
+        fi
+    done
+    if [ -S /var/api/archive-manager.sock ] || [ -L /var/api/archive-manager.sock ]; then rm -f /var/api/archive-manager.sock; fi
+    systemctl daemon-reload
+    ;;
+esac

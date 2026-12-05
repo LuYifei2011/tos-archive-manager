@@ -1,0 +1,13 @@
+{
+  "version": "26.06",
+  "amd64": {
+    "archive": "7z2606-linux-x64.tar.xz",
+    "sha256": "2b539cf067b2ad48e1baa5093dbaa8818b73542d1222a0ffde9dc5f2922ea62e",
+    "binary": "0b58a64e71ebdf53751cd954cad1cc552c6a11ef51336bee6acafbdc54c28c1f"
+  },
+  "arm64": {
+    "archive": "7z2606-linux-arm64.tar.xz",
+    "sha256": "edcc408aacce77da5223728f2eceb5e9f6dc713b8a9df934ad21e2a7f7560627",
+    "binary": "265e45b5847392c0cd97a84acb6b3f9933c3e43d698fb5a2979f5e9a80c05758"
+  }
+}
