@@ -41,9 +41,9 @@ def languages():
     for locale in locales:
         name, description = translations.get(locale, (TITLE, DESC))
         notes = {
-            "zh-cn": "首个正式版本，支持跨包搜索、解压预览、加密分卷、监控归档与自动解压。",
-            "zh-hk": "首個正式版本，支援跨檔搜尋、解壓縮預覽、加密分卷、版本快照與自動解壓縮。",
-        }.get(locale, "First stable release with cross-archive search, extraction preview, encrypted volumes, snapshots and automatic extraction.")
+            "zh-cn": "新增来源筛选、排序、连续预览、已选清单、解压重名筛选与批量添加。各操作独立记住保存位置。",
+            "zh-hk": "新增來源篩選、排序、連續預覽、已選清單、解壓縮同名篩選與批次加入。各操作分別記住儲存位置。",
+        }.get(locale, "Filter by archive, sort entries, browse previews, review selections and conflicts, and add files in batches. Each workflow remembers its own destination.")
         yield "[" + locale + "]"
         for k, v in dict(name=name, auth=PUBLISHER, descript=description, release_note=notes, important="").items():
             yield f"{k} = {json.dumps(v, ensure_ascii=False)}"

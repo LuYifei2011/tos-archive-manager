@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch } from 'vue'
+import { ref, shallowRef, computed, watch } from 'vue'
 import {
   Folder,
   File,
@@ -13,25 +13,44 @@ import {
   ListFilter,
 } from '@lucide/vue'
 import { api, bytes, base } from './data'
-const props = defineProps({ mode: String, initial: String, current: String, added: Set, locked: Boolean })
-const emit = defineEmits(['select', 'dir', 'batch', 'search', 'dev'])
-const entries = ref([]),
+const props = defineProps({
+  mode: String,
+  initial: String,
+  current: String,
+  added: Set,
+  locked: Boolean,
+})
+const emit = defineEmits(['select', 'dir', 'batch', 'search', 'dev', 'add-many'])
+const maxArchives = 128
+const addLimit = 100
+const entries = shallowRef([]),
   cwd = ref(''),
   loading = ref(false),
   error = ref(''),
   term = ref(''),
   checked = ref(new Set()),
+  list = ref(),
   limit = ref(250),
   filter = ref(false)
-const files = computed(() =>
-  entries.value.filter(
+const files = computed(() => {
+  const query = term.value.trim().toLowerCase()
+  return entries.value.filter(
     (f) =>
       (f.dir || props.mode === 'create' || (props.mode === 'browse' && f.archive)) &&
-      f.name.toLowerCase().includes(term.value.trim().toLowerCase()),
-  ),
-)
+      (!query || f.name.toLowerCase().includes(query)),
+  )
+})
 const archives = computed(() => files.value.filter((f) => f.archive))
-const batch = computed(() => entries.value.filter((f) => checked.value.has(f.path)))
+const batch = computed(() =>
+  checked.value.size ? entries.value.filter((f) => checked.value.has(f.path)) : [],
+)
+const visibleChecked = computed(() =>
+  archives.value.reduce((n, f) => n + Number(checked.value.has(f.path)), 0),
+)
+const hiddenChecked = computed(() => batch.value.length - visibleChecked.value)
+const scope = computed(() => (batch.value.length ? batch.value : archives.value))
+const overLimit = computed(() => scope.value.length > maxArchives)
+const available = computed(() => files.value.filter((f) => !props.added.has(f.path)))
 let seq = 0
 async function go(path = '', auto = false) {
   const n = ++seq
@@ -46,11 +65,10 @@ async function go(path = '', auto = false) {
     entries.value = res.entries
     checked.value.clear()
     term.value = ''
-    limit.value = 250
     emit('dir', path, res.entries)
     if (auto && res.entries.length === 1 && !path) return go(res.entries[0].path)
   } catch (e) {
-    error.value = e.message
+    if (n === seq) error.value = e.message
   } finally {
     if (n === seq) loading.value = false
   }
@@ -69,7 +87,7 @@ function jump(event) {
   go(next)
 }
 function toggleAll() {
-  const remove = archives.value.every((f) => checked.value.has(f.path))
+  const remove = visibleChecked.value === archives.value.length
   for (const f of archives.value) checked.value[remove ? 'delete' : 'add'](f.path)
 }
 function format(name) {
@@ -85,9 +103,12 @@ watch(
   () => {
     term.value = ''
     checked.value.clear()
-    limit.value = 250
   },
 )
+watch([entries, term, () => props.mode], () => {
+  limit.value = 250
+  if (list.value) list.value.scrollTop = 0
+})
 defineExpose({ go })
 </script>
 <template>
@@ -129,30 +150,51 @@ defineExpose({ go })
         <RefreshCw :class="{ spin: loading }" />
       </button>
     </div>
-    <input v-if="filter" v-model="term" placeholder="按名称筛选当前目录" type="search" class="inset" />
+    <input
+      v-if="filter"
+      v-model="term"
+      aria-label="按名称筛选当前目录"
+      placeholder="按名称筛选当前目录"
+      type="search"
+      class="inset"
+    />
     <div class="listlabel" v-if="mode === 'browse' && (archives.length || batch.length)">
       <label
         ><input
           type="checkbox"
-          :disabled="!archives.length"
-          :checked="!!archives.length && archives.every((f) => checked.has(f.path))"
-          :indeterminate="
-            archives.some((f) => checked.has(f.path)) && !archives.every((f) => checked.has(f.path))
-          "
+          :disabled="loading || !archives.length"
+          :checked="!!archives.length && visibleChecked === archives.length"
+          :indeterminate="visibleChecked > 0 && visibleChecked < archives.length"
           @change="toggleAll"
         />
         压缩包 · {{ archives.length }}</label
       >
       <button
         class="link"
-        :disabled="locked || (!archives.length && !batch.length)"
-        @click="$emit('search', batch.length ? batch : archives)"
+        :disabled="locked || loading || overLimit"
+        :title="'搜索' + (batch.length ? '已选的 ' : '当前列表的 ') + scope.length + ' 个包'"
+        @click="$emit('search', scope)"
       >
         <Search />跨包搜索
       </button>
     </div>
+    <div v-if="mode === 'create' && cwd && entries.length >= 2 && files.length" class="listlabel">
+      <span aria-live="polite">
+        {{ available.length ? '待添加 ' + available.length + ' 项' : '已全部添加' }}
+      </span>
+      <button
+        class="link"
+        :disabled="locked || loading || !available.length"
+        @click="$emit('add-many', available.slice(0, addLimit))"
+      >
+        <Plus />{{ available.length > addLimit ? '添加前 ' + addLimit + ' 项' : '批量添加' }}
+      </button>
+    </div>
+    <p v-if="mode === 'browse' && overLimit" class="hint" role="status">
+      每批最多 {{ maxArchives }} 个包，请分批勾选。
+    </p>
     <p v-if="error" class="alert">{{ error }}</p>
-    <div class="scroll" :key="cwd">
+    <div ref="list" class="scroll" :key="cwd">
       <div
         v-for="f in files.slice(0, limit)"
         :key="f.path"
@@ -162,13 +204,14 @@ defineExpose({ go })
         <input
           v-if="mode === 'browse' && f.archive"
           type="checkbox"
+          :disabled="loading"
           :value="f.path"
           v-model="checked"
           :aria-label="'批量选择 ' + f.name"
         />
         <button
           class="pickname"
-          :disabled="locked && !f.dir"
+          :disabled="(locked || loading) && !f.dir"
           @click="f.dir ? go(f.path) : $emit('select', f)"
           :title="f.path"
         >
@@ -186,7 +229,7 @@ defineExpose({ go })
           v-if="mode === 'create' && cwd"
           class="icon quiet"
           :title="'添加 ' + f.name"
-          :disabled="added.has(f.path) || locked"
+          :disabled="added.has(f.path) || locked || loading"
           @click="$emit('select', f)"
         >
           <Check v-if="added.has(f.path)" /><Plus v-else />
@@ -212,10 +255,36 @@ defineExpose({ go })
         选择当前目录
       </button>
     </footer>
-    <footer v-else-if="mode === 'browse' && batch.length">
-      <button class="primary wide" :disabled="locked" @click="$emit('batch', batch)">
+    <footer v-else-if="mode === 'browse' && batch.length" class="batch">
+      <div class="row wide">
+        <span class="grow" aria-live="polite">
+          已选 {{ batch.length }} 个<template v-if="hiddenChecked">
+            · 筛选外 {{ hiddenChecked }} 个</template
+          >
+        </span>
+        <button class="link" @click="checked.clear()">清空选择</button>
+      </div>
+      <button
+        class="primary wide"
+        :disabled="locked || loading || overLimit"
+        @click="$emit('batch', batch)"
+      >
         批量解压 {{ batch.length }} 个包
       </button>
     </footer>
   </div>
 </template>
+<style scoped>
+.batch {
+  flex-direction: column;
+  gap: 4px;
+}
+@media (max-width: 680px) {
+  .picker {
+    overflow: auto;
+  }
+  .picker .scroll {
+    min-height: 52px;
+  }
+}
+</style>

@@ -14,7 +14,7 @@ import {
 } from '@lucide/vue'
 import { clock } from './data'
 defineProps({ watches: Array, busy: Boolean })
-defineEmits(['add', 'stop', 'open', 'verify'])
+defineEmits(['add', 'stop', 'open', 'verify', 'manual'])
 const expanded = ref(new Set())
 function toggle(id) {
   if (expanded.value.has(id)) expanded.value.delete(id)
@@ -60,7 +60,9 @@ function toggle(id) {
           <p class="wrap">{{ m.source }} <ArrowRight class="muted" /> {{ m.parent }}</p>
           <div class="row wrap muted watchmeta">
             <span>每 {{ m.interval }} 秒</span>
-            <span v-if="m.checked && !m.checked.startsWith('0001')">最近扫描 {{ clock(m.checked) }}</span>
+            <span v-if="m.checked && !m.checked.startsWith('0001')"
+              >最近扫描 {{ clock(m.checked) }}</span
+            >
             <span>{{ m.mode === 'extract' ? '已解压' : '已生成' }} {{ m.count }} / {{ m.limit }}</span>
             <span class="failure" v-if="m.failed">失败 {{ m.failed }} 次</span>
             <span class="watchstatus">{{ m.message }}</span>
@@ -73,7 +75,16 @@ function toggle(id) {
                 clock(item.time)
               }}</time>
               <span class="wrap">{{ item.name }}</span>
-              <span v-if="item.error" class="failure wrap">{{ item.error }}</span>
+              <div v-if="item.error" class="failure wrap">
+                {{ item.error }}
+                <button
+                  class="link"
+                  :disabled="busy"
+                  @click="$emit('manual', m.source + '/' + item.name, m.parent)"
+                >
+                  手动提取
+                </button>
+              </div>
               <span v-else class="wrap">{{ m.parent }}/{{ item.output }}</span>
             </div>
             <button

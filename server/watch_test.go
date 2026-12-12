@@ -47,9 +47,20 @@ func TestRecoveryRejectsReplacedPreviousSnapshot(t *testing.T) {
 	if e = os.WriteFile(path.Join(root, next, "manifest.json"), b, 0600); e != nil {
 		t.Fatal(e)
 	}
-	v, e := verifySnapshot(r, current.Path)
-	if e != nil || !v.Match || v.Recovery == nil {
-		t.Fatalf("%+v %v", v, e)
+	verify := func() (report, string) {
+		t.Helper()
+		a := newAPI(t.TempDir(), true).(*api)
+		j := &job{jobInfo: jobInfo{Action: "verify"}, cancel: func() {}}
+		a.runJob(r, j, Input{Sources: []Source{current}})
+		v, ok := j.result.(report)
+		if !ok || j.Error != "" || !j.Done {
+			t.Fatalf("missing verification report: %+v", j.jobInfo)
+		}
+		return v, j.Message
+	}
+	v, matched := verify()
+	if !v.Match || v.Recovery == nil {
+		t.Fatalf("%+v", v)
 	}
 	zip(prev, "xx")
 	in := Input{Sources: []Source{*v.Recovery}, Parent: devShare, Name: "restore"}
@@ -57,8 +68,11 @@ func TestRecoveryRejectsReplacedPreviousSnapshot(t *testing.T) {
 		t.Fatal("wrong previous snapshot accepted")
 	}
 	zip(next, "yy")
-	v, e = verifySnapshot(r, current.Path)
-	if e != nil || v.Match || v.Recovery != nil {
-		t.Fatalf("incorrect recovery after corruption: %+v %v", v, e)
+	v, mismatched := verify()
+	if v.Match || v.Recovery != nil {
+		t.Fatalf("incorrect recovery after corruption: %+v", v)
+	}
+	if matched == mismatched {
+		t.Fatalf("task history hides the verification outcome: %q", matched)
 	}
 }

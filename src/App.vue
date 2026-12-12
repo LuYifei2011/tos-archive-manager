@@ -2,7 +2,7 @@
 import { TosAppShell } from 'tos-app-ui-kit'
 import { version } from '../package.json'
 import Feedback from './Feedback.vue'
-import { ref, shallowRef, computed, watch, onMounted } from 'vue'
+import { ref, shallowRef, computed, watch, onMounted, onUnmounted } from 'vue'
 import {
   Archive,
   FolderOpen,
@@ -10,31 +10,28 @@ import {
   FolderSearch,
   FolderOutput,
   File,
-  FileImage,
-  FileText,
   FileArchive,
   FolderInput,
-  Search,
   Download,
   X,
   Clock,
   HelpCircle,
   CheckCircle,
+  ChevronLeft,
   ChevronRight,
-  ChevronDown,
   KeyRound,
   ArrowRight,
   Activity,
   ShieldCheck,
-  Boxes,
-  Eye,
   PanelLeft,
   History,
 } from '@lucide/vue'
+import ArchiveEntries from './ArchiveEntries.vue'
+import ExtractionPlan from './ExtractionPlan.vue'
 import Monitors from './Monitors.vue'
 import Picker from './Picker.vue'
 import Modal from './Modal.vue'
-import { api, actionNames, base, bytes, kind, stem, tree, clock } from './data'
+import { api, actionNames, base, bytes, kind, stem, downloadLimit, clock } from './data'
 const tabs = [
   { id: 'browse', name: '浏览与提取', icon: FolderOpen },
   { id: 'create', name: '创建压缩包', icon: Archive },
@@ -57,14 +54,17 @@ const catalogs = shallowRef([]),
   cross = ref(false),
   settings = ref(new Map()),
   editing = ref([])
-const term = ref(''),
-  type = ref(''),
-  expanded = ref(new Set()),
-  selected = ref(new Set()),
-  limit = ref(300)
+const listing = ref(0),
+  selected = shallowRef(new Set())
 const preview = ref({}),
+  previewFiles = shallowRef([]),
+  previewIndex = ref(0),
   verified = ref(null)
-const parent = ref(''),
+let lastExtractParent = '',
+  rememberExtractParent = false
+const createParent = ref(''),
+  extractParent = ref(''),
+  watchParent = ref(''),
   packName = ref(''),
   pack = ref([]),
   format = ref('zip'),
@@ -144,8 +144,7 @@ const extractName = ref(''),
   strip = ref(true),
   conflict = ref('rename')
 const plans = shallowRef(null),
-  resultPlans = shallowRef(null),
-  mappingLimit = ref(300)
+  resultPlans = shallowRef(null)
 const tasks = ref({ watches: [], jobs: [] }),
   watchSource = ref(''),
   watchMode = ref('archive'),
@@ -164,37 +163,10 @@ const isZip = (p) => /\.zip(\.001)?$/i.test(p)
 const opts = (p) => settings.value.get(p) || { encoding: 'auto', password: '' }
 const active = computed(() => (!cross.value && catalogs.value[0]?.path) || '')
 const added = computed(() => new Set(pack.value.map((f) => f.path)))
-const trees = computed(() => new Map(catalogs.value.map((c) => [c.path, tree(c)])))
-const failures = computed(() => catalogs.value.filter((c) => c.error))
-const flat = computed(() => cross.value || !!term.value.trim() || !!type.value)
-const leaves = computed(() => [...trees.value.values()].flatMap((t) => t.leaves))
-const matched = computed(() => {
-  const query = term.value.trim().toLowerCase()
-  return leaves.value.filter(
-    (f) =>
-      f.path.toLowerCase().includes(query) && (!type.value || (type.value === kind(f.path) && !f.dir)),
-  )
-})
-const chosen = computed(() => leaves.value.filter((f) => selected.value.has(f.id)))
-const totalSize = (a) => bytes(a.reduce((n, f) => n + f.size, 0))
-const rows = computed(() => {
-  if (flat.value) return matched.value
-  const items = []
-  function add(nodes) {
-    for (const n of nodes) {
-      items.push(n)
-      if (expanded.value.has(n.id)) add(n.children)
-    }
-  }
-  for (const t of trees.value.values()) add(t.roots)
-  return items
-})
-const itemsFor = (f) => trees.value.get(f.archive).leaves.slice(f.start, f.end)
 function mark(items, yes) {
-  for (const f of items) selected.value[yes ? 'add' : 'delete'](f.id)
-}
-function count(items) {
-  return items.reduce((n, f) => n + Number(selected.value.has(f.id)), 0)
+  const next = new Set(selected.value)
+  for (const f of items) next[yes ? 'add' : 'delete'](f.id)
+  selected.value = next
 }
 function sources(items) {
   const signs = new Map(catalogs.value.map((c) => [c.path, c.stamp]))
@@ -207,14 +179,19 @@ function sources(items) {
   return [...result.values()]
 }
 const configured = (arr) => arr.map((s) => ({ ...s, ...opts(s.path) }))
-const mapped = computed(() =>
-  (resultPlans.value || plans.value || []).flatMap((s) =>
-    s.error ? [] : (s.entries || []).map((e) => ({ ...e, source: s.path })),
-  ),
+const invalidPart = computed(
+  () => !Number.isInteger(Number(part.value)) || part.value < 0 || part.value > 16384,
 )
-const usable = computed(() => mapped.value.filter((e) => e.target))
+const invalidQuota = computed(
+  () => !Number.isInteger(quota.value) || quota.value < 1 || quota.value > 100,
+)
+const directories = {
+  create: createParent,
+  extract: extractParent,
+  watch: watchParent,
+  source: watchSource,
+}
 const monitored = computed(() => tasks.value.watches.filter((w) => !w.stopped).length)
-watch([term, type], () => (limit.value = 300))
 
 function resetMessages() {
   error.value = ''
@@ -226,6 +203,7 @@ function close() {
   error.value = ''
   if (preview.value.url) URL.revokeObjectURL(preview.value.url)
   preview.value = {}
+  previewFiles.value = []
   editing.value = []
 }
 function switchTab(to) {
@@ -235,26 +213,28 @@ function switchTab(to) {
   if (to === 'watch') refresh()
 }
 function setDir(p) {
-  if (dirField.value === 'source') watchSource.value = p
-  else parent.value = p
+  directories[dirField.value].value = p
   dirField.value = ''
 }
 function selectFile(f) {
   if (tab.value === 'browse') inspect([f])
-  else if (!added.value.has(f.path)) {
-    pack.value.push({ ...f, alias: f.name })
-    resetMessages()
-  }
+  else addFiles([f])
+}
+function addFiles(files) {
+  const pending = files.filter((f) => !added.value.has(f.path))
+  if (!pending.length) return
+  pack.value.push(...pending.map((f) => ({ ...f, alias: f.name })))
+  resetMessages()
 }
 function goOutput(p) {
   close()
   switchTab('browse')
   catalogs.value = []
-  selected.value.clear()
+  selected.value = new Set()
   drawer.value = 'show'
   picker.value.go(p)
 }
-window.addEventListener('denied', () => {
+function denyAccess() {
   denied.value = true
   close()
   password.value = ''
@@ -262,7 +242,7 @@ window.addEventListener('denied', () => {
   settings.value.clear()
   catalogs.value = []
   tasks.value = { watches: [], jobs: [] }
-})
+}
 async function refresh() {
   if (denied.value) return
   try {
@@ -271,11 +251,19 @@ async function refresh() {
     error.value = e.message
   }
 }
+let refreshTimer
 onMounted(() => {
+  window.addEventListener('denied', denyAccess)
+  window.addEventListener('keydown', navigatePreview)
   refresh()
-  setInterval(() => {
+  refreshTimer = setInterval(() => {
     if (!document.hidden && (tab.value === 'watch' || modal.value === 'tasks')) refresh()
   }, 3500)
+})
+onUnmounted(() => {
+  window.removeEventListener('denied', denyAccess)
+  window.removeEventListener('keydown', navigatePreview)
+  clearInterval(refreshTimer)
 })
 async function command(name, data) {
   try {
@@ -319,16 +307,10 @@ function inspect(files, multi = false, overrides) {
   const sources = overrides || configured(files.map((f) => ({ path: f.path })))
   run('inspect', { sources }, (res) => {
     if (overrides) saveSettings(overrides)
-    else {
-      term.value = ''
-      type.value = ''
-    }
-    selected.value.clear()
-    expanded.value.clear()
-    limit.value = 300
+    else listing.value++
+    selected.value = new Set()
     cross.value = multi
     catalogs.value = res
-    if (!multi) for (const f of trees.value.get(active.value).roots) if (f.dir) expanded.value.add(f.id)
   })
 }
 function editSettings(arr) {
@@ -351,17 +333,29 @@ function recode(select) {
   select.value = opts(path).encoding
   inspect(catalogs.value, false, [{ path, ...opts(path), encoding }])
 }
+function navigatePreview(event) {
+  if (modal.value !== 'preview' || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey)
+    return
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+  event.preventDefault()
+  showPreview(previewIndex.value + (event.key === 'ArrowLeft' ? -1 : 1))
+}
 function previewSize(f) {
   if (f.size > 12 * 1024 ** 2) return ''
   if (kind(f.name) === '图片') return 'full'
   if (kind(f.name) === '文本') return f.size <= 512 ? 'short' : 'full'
   return ''
 }
-function open(f) {
-  if (f.dir) {
-    expanded.value[expanded.value.has(f.id) ? 'delete' : 'add'](f.id)
-    return
-  }
+function openPreview(file, files) {
+  previewFiles.value = files
+  showPreview(files.indexOf(file))
+}
+function showPreview(index) {
+  if (busy.value || !previewFiles.value[index]) return
+  const f = previewFiles.value[index]
+  if (preview.value.url) URL.revokeObjectURL(preview.value.url)
+  resetMessages()
+  previewIndex.value = index
   preview.value = { f }
   modal.value = 'preview'
   if (!previewSize(f)) return
@@ -390,7 +384,7 @@ function download(items) {
     setTimeout(() => URL.revokeObjectURL(url), 60000)
   })
 }
-function startExtract(arr) {
+function startExtract(arr, destination = '') {
   resetMessages()
   close()
   inputs.value = arr
@@ -398,11 +392,13 @@ function startExtract(arr) {
   resultPlans.value = null
   group.value = arr.length > 1
   extractName.value = (arr.length === 1 ? stem(arr[0].path) : '批量') + '-提取'
-  if (!parent.value) parent.value = arr[0].path.split('/').slice(0, -1).join('/')
+  // Recovery and manual monitor actions supply their own destination.
+  rememberExtractParent = !destination
+  extractParent.value = destination || lastExtractParent || arr[0].path.split('/').slice(0, -1).join('/')
   modal.value = 'extract'
 }
 const extractInput = () => ({
-  parent: parent.value,
+  parent: extractParent.value,
   name: extractName.value,
   group: group.value,
   strip: strip.value,
@@ -414,15 +410,17 @@ function recover() {
   // A generated snapshot is UTF-8, with the encoding bound to its digest.
   settings.value.delete(previous.path)
   const folder = previous.path.split('/').slice(0, -2).join('/')
-  startExtract([previous])
-  parent.value = folder
+  startExtract([previous], folder)
   extractName.value = verified.value.root + '-找回'
   strip.value = true
+}
+function adjustPlan() {
+  plans.value = null
+  resetMessages()
 }
 function plan() {
   run('plan', extractInput(), (res) => {
     plans.value = res
-    mappingLimit.value = 300
   })
 }
 function extract() {
@@ -432,6 +430,9 @@ function extract() {
     .filter((s) => allowed.has(s.path))
     .map((s) => ({ ...s, stamp: allowed.get(s.path).stamp, token: allowed.get(s.path).token }))
   run('extract', arg, (res) => {
+    if (rememberExtractParent && res.some((s) => s.entries?.some((e) => e.target))) {
+      lastExtractParent = arg.parent
+    }
     resultPlans.value = [...res, ...plans.value.filter((s) => s.error)]
     picker.value.go(dir.value)
   })
@@ -447,7 +448,7 @@ function create() {
     nonsolid: lzma.value && nonSolid.value,
     verify: verifyPack.value,
     password: password.value,
-    parent: parent.value,
+    parent: createParent.value,
     volumebytes: part.value * 1024 ** 2,
   }
   run('create', arg, (res) => {
@@ -473,7 +474,7 @@ async function startWatch() {
         mode: watchMode.value,
         includeExisting: watchMode.value === 'extract' && includeExisting.value,
         source: watchSource.value,
-        parent: parent.value,
+        parent: watchParent.value,
         interval: interval.value,
         limit: quota.value,
       },
@@ -561,6 +562,7 @@ function verify(p) {
             @dev="dev = $event"
             @dir="dir = $event"
             @select="selectFile"
+            @add-many="addFiles"
             @batch="startExtract($event.map((f) => ({ path: f.path })))"
             @search="inspect($event, true)"
           />
@@ -578,150 +580,46 @@ function verify(p) {
             <CheckCircle />{{ notice }}<button class="link" @click="goOutput(output)">打开目录</button
             ><button class="icon quiet" @click="resetMessages"><X /></button>
           </div>
-          <section v-if="tab === 'browse'" :key="active" :inert="!!busy && !modal">
+          <section v-show="tab === 'browse'" :inert="!!busy && !modal">
             <div v-if="!catalogs.length" v-show="!busy || !!modal" class="empty">
               <FolderSearch />
               <h2>选择压缩包</h2>
               <p>点文件名浏览，勾选多个包可批量解压。</p>
             </div>
-            <template v-else>
-              <div class="titlebar">
-                <div class="heading grow">
-                  <h1 :title="active">
-                    <Boxes v-if="cross" /><FileArchive v-else /><span class="crop">{{
-                      cross ? '跨包搜索' : base(active)
-                    }}</span>
-                  </h1>
-                  <p class="crop">
-                    {{ cross ? catalogs.length + ' 个包 · ' : '' }}{{ leaves.length }} 项 ·
-                    {{ totalSize(leaves) }}
-                  </p>
-                </div>
-                <select
-                  v-if="!cross && isZip(active)"
-                  aria-label="ZIP 文件名编码"
-                  :disabled="!!busy"
-                  :value="opts(active).encoding"
-                  @change="recode($event.target)"
-                >
-                  <option v-for="[k, v] in encodings" :value="k">
-                    {{ k === 'auto' ? '编码 · 自动' : v }}
-                  </option>
-                </select>
-                <button :disabled="!!busy" @click="editSettings(catalogs)">
-                  <KeyRound />{{ cross ? '密码与编码' : '密码' }}
-                </button>
-                <button
-                  v-if="base(active).startsWith('snapshot-')"
-                  :disabled="!!busy"
-                  @click="verify(active)"
-                >
-                  <ShieldCheck />核验快照
-                </button>
-              </div>
-              <details class="warn" open v-if="failures.length">
-                <summary>{{ failures.length }} 个包未能读取</summary>
-                <p v-for="s in failures">{{ base(s.path) }} · {{ s.error }}</p>
-              </details>
-              <div class="tools">
-                <label class="search"
-                  ><Search /><input
-                    v-model="term"
-                    type="search"
-                    aria-label="搜索包内文件名或路径"
-                    placeholder="搜索包内文件名或路径"
-                /></label>
-                <select v-model="type" aria-label="文件类型">
-                  <option value="">全部类型</option>
-                  <option v-for="v in ['图片', '文本', '文档', '影音', '其他']">{{ v }}</option>
-                </select>
-              </div>
-              <div class="filegrid colhead" :class="{ multi: cross }">
-                <input
-                  type="checkbox"
-                  aria-label="选择全部匹配项"
-                  :checked="!!matched.length && count(matched) === matched.length"
-                  :indeterminate="count(matched) > 0 && count(matched) < matched.length"
-                  @change="mark(matched, $event.target.checked)"
-                />
-                <span>{{ flat ? '包内路径 · ' + matched.length + ' 项' : '名称' }}</span
-                ><span v-if="cross">来源</span><span class="num">大小</span>
-              </div>
-              <div class="scroll entries" :key="String(flat) + active">
-                <div
-                  v-for="f in rows.slice(0, limit)"
-                  :key="f.id"
-                  class="filegrid fileline"
-                  :class="{ multi: cross, chosen: selected.has(f.id) }"
-                >
-                  <input
-                    type="checkbox"
-                    :aria-label="'选择 ' + f.path"
-                    :checked="count(itemsFor(f)) === f.end - f.start"
-                    :indeterminate="count(itemsFor(f)) > 0 && count(itemsFor(f)) < f.end - f.start"
-                    @change="mark(itemsFor(f), $event.target.checked)"
-                  />
-                  <button
-                    class="entryname"
-                    :disabled="!!busy"
-                    :title="f.path"
-                    :style="{ paddingLeft: (flat ? 0 : Math.min(f.depth, 6) * 19) + 'px' }"
-                    @click="open(f)"
-                  >
-                    <component
-                      v-if="!flat && f.children.length"
-                      :is="expanded.has(f.id) ? ChevronDown : ChevronRight"
-                      class="chev"
-                    /><span v-else-if="!flat" class="chev" />
-                    <component
-                      :is="
-                        f.dir
-                          ? expanded.has(f.id)
-                            ? FolderOpen
-                            : Folder
-                          : kind(f.name) === '图片'
-                            ? FileImage
-                            : kind(f.name) === '文本'
-                              ? FileText
-                              : File
-                      "
-                      :class="f.dir ? 'folder' : kind(f.name) === '图片' ? 'picture' : 'doc'"
-                    />
-                    <span class="crop">{{ flat ? f.path : f.name }}</span>
-                    <Eye class="peek" v-if="!f.dir" />
-                  </button>
-                  <span v-if="cross" class="crop muted" :title="f.archive">{{ base(f.archive) }}</span>
-                  <span class="num">{{ bytes(f.size) }}</span>
-                </div>
-                <button class="more" v-if="rows.length > limit" @click="limit += 300">显示更多</button>
-                <p v-if="!rows.length" class="pad muted">
-                  {{ leaves.length ? '没有匹配的文件' : '没有可显示的条目' }}
-                </p>
-              </div>
-              <footer class="actions">
-                <div class="grow">
-                  <template v-if="chosen.length"
-                    >已选 <b>{{ chosen.length }}</b> 项 · {{ totalSize(chosen) }}
-                    <button class="link" @click="selected.clear()">清空</button>
-                    <small v-if="chosen.length > count(matched)"
-                      >含 {{ chosen.length - count(matched) }} 个筛选外的项目</small
-                    ></template
-                  >
-                </div>
-                <button :disabled="!!busy || !chosen.length" @click="download(chosen)">
-                  <Download />下载
-                </button>
-                <button
-                  class="primary"
-                  :disabled="!!busy || !(chosen.length || matched.length)"
-                  @click="startExtract(sources(chosen.length ? chosen : matched))"
-                >
-                  <FolderInput />{{
-                    chosen.length ? '提取所选' : term || type ? '提取匹配项' : '全部提取'
-                  }}
-                </button>
-              </footer>
-            </template>
+            <ArchiveEntries
+              v-else
+              :key="listing"
+              :catalogs="catalogs"
+              :cross="cross"
+              :locked="!!busy"
+              :selected="selected"
+              @mark="mark"
+              @preview="openPreview"
+              @download="download"
+              @extract="startExtract(sources($event))"
+            >
+              <select
+                v-if="!cross && isZip(active)"
+                aria-label="ZIP 文件名编码"
+                :disabled="!!busy"
+                :value="opts(active).encoding"
+                @change="recode($event.target)"
+              >
+                <option v-for="[k, v] in encodings" :value="k">
+                  {{ k === 'auto' ? '编码 · 自动' : v }}
+                </option>
+              </select>
+              <button :disabled="!!busy" @click="editSettings(catalogs)">
+                <KeyRound />{{ cross ? '密码与编码' : '密码' }}
+              </button>
+              <button
+                v-if="base(active).startsWith('snapshot-')"
+                :disabled="!!busy"
+                @click="verify(active)"
+              >
+                <ShieldCheck />核验快照
+              </button>
+            </ArchiveEntries>
           </section>
           <section v-if="tab === 'create'" :inert="!!busy && !modal">
             <div class="packgrid colhead">
@@ -736,7 +634,7 @@ function verify(p) {
             <div class="scroll basket">
               <div class="empty" v-if="!pack.length">
                 <FolderInput />
-                <p>点 ＋ 添加文件或文件夹，可编辑包内路径。</p>
+                <p>从文件列表逐项或批量添加，再编辑包内路径。</p>
               </div>
               <div class="packgrid fileline" v-for="(f, i) in pack" :key="f.path">
                 <span class="row"
@@ -780,8 +678,8 @@ function verify(p) {
                 >
               </div>
               <div class="field">
-                保存位置<button class="pathbtn" @click="dirField = 'parent'">
-                  <FolderOpen /><span class="crop">{{ parent || '选择目录' }}</span
+                保存位置<button class="pathbtn" @click="dirField = 'create'">
+                  <FolderOpen /><span class="crop">{{ createParent || '选择目录' }}</span
                   ><ChevronRight />
                 </button>
               </div>
@@ -804,7 +702,11 @@ function verify(p) {
                     >字典大小
                     <select v-model="dictionary" aria-label="字典大小">
                       <option :value="0">自动 · {{ threads === 4 ? 4 : 8 }} MiB</option>
-                      <option v-for="n in [1, 2, 4, 8, 16]" :value="n" :disabled="n > 4 && threads === 4">
+                      <option
+                        v-for="n in [1, 2, 4, 8, 16]"
+                        :value="n"
+                        :disabled="n > 4 && threads === 4"
+                      >
                         {{ n }} MiB
                       </option>
                     </select>
@@ -848,6 +750,7 @@ function verify(p) {
                     >分卷大小（MiB）<input
                       type="number"
                       min="0"
+                      max="16384"
                       step="1"
                       v-model.number="part"
                       title="0 不分卷"
@@ -865,6 +768,7 @@ function verify(p) {
                   ><input type="checkbox" v-model="verifyPack" />写入前校验内容</label
                 >
               </details>
+              <p v-if="invalidPart" class="alert">分卷大小请输入 0 至 16384 的整数，0 表示不分卷。</p>
               <p v-if="incompatible" class="alert">
                 TAR 系列不支持加密或分卷。<button class="link" @click="clearProtectedOptions">
                   清除密码和分卷设置
@@ -890,12 +794,11 @@ function verify(p) {
                   !!busy ||
                   !pack.length ||
                   !packName ||
-                  !parent ||
+                  !createParent ||
                   incompatible ||
                   invalidLevel ||
                   password !== confirmPass ||
-                  part < 0 ||
-                  !Number.isInteger(Number(part))
+                  invalidPart
                 "
                 @click="create"
               >
@@ -910,6 +813,7 @@ function verify(p) {
             @stop="command('stop', { id: $event })"
             @open="goOutput"
             @verify="verify"
+            @manual="(path, destination) => startExtract([{ path }], destination)"
             @add="newWatch"
           />
         </div>
@@ -938,10 +842,17 @@ function verify(p) {
           @dismiss="error = ''"
         />
         <template v-if="modal === 'preview'">
-          <p class="pad muted wrap">
-            {{ base(preview.f.archive) }} / {{ preview.f.path }} · {{ bytes(preview.f.size) }}
-          </p>
-          <div class="scroll preview" :class="previewSize(preview.f)">
+          <div class="row pad preview-meta">
+            <span class="grow wrap muted" :title="preview.f.archive + ' / ' + preview.f.path"
+              >{{ base(preview.f.archive) }} / {{ preview.f.path }}</span
+            >
+            <span class="muted">{{ bytes(preview.f.size) }}</span>
+          </div>
+          <div
+            class="scroll preview"
+            :class="previewFiles.length > 1 ? 'full' : previewSize(preview.f)"
+            :key="previewIndex"
+          >
             <img
               v-if="preview.url"
               :src="preview.url"
@@ -949,15 +860,46 @@ function verify(p) {
               @error="error = '图片无法解码'"
             />
             <pre v-else-if="preview.text !== undefined">{{ preview.text }}</pre>
-            <p v-else-if="!busy && !error" class="muted">
-              可预览 12 MiB 以内的文本和图片。此文件可下载或提取。
-            </p>
+            <p v-else-if="!busy && !error" class="muted">仅支持预览 12 MiB 以内的文本和图片。</p>
           </div>
-          <footer>
-            <span v-if="preview.truncated" class="muted grow">仅显示前 256 KiB</span
-            ><button :disabled="!!busy" @click="download([preview.f])"><Download />下载</button
-            ><button class="primary" :disabled="!!busy" @click="startExtract(sources([preview.f]))">
-              提取到 NAS
+          <p v-if="preview.truncated" class="hint">仅显示前 256 KiB</p>
+          <p v-if="preview.f.size > downloadLimit" class="hint">超过 512 MiB，请提取到 NAS 后查看。</p>
+          <footer class="preview-actions">
+            <div class="row grow">
+              <template v-if="previewFiles.length > 1">
+                <button
+                  class="icon"
+                  aria-label="上一个文件"
+                  title="上一个文件（←）"
+                  :disabled="!!busy || previewIndex === 0"
+                  @click="showPreview(previewIndex - 1)"
+                >
+                  <ChevronLeft />
+                </button>
+                <span class="num">{{ previewIndex + 1 }} / {{ previewFiles.length }}</span>
+                <button
+                  class="icon"
+                  aria-label="下一个文件"
+                  title="下一个文件（→）"
+                  :disabled="!!busy || previewIndex === previewFiles.length - 1"
+                  @click="showPreview(previewIndex + 1)"
+                >
+                  <ChevronRight />
+                </button>
+              </template>
+              <label
+                ><input
+                  type="checkbox"
+                  :checked="selected.has(preview.f.id)"
+                  @change="mark([preview.f], $event.target.checked)"
+                />加入已选</label
+              >
+            </div>
+            <button :disabled="!!busy || preview.f.size > downloadLimit" @click="download([preview.f])">
+              <Download />下载当前文件
+            </button>
+            <button class="primary" :disabled="!!busy" @click="startExtract(sources([preview.f]))">
+              提取当前文件
             </button>
           </footer>
         </template>
@@ -973,8 +915,8 @@ function verify(p) {
                 </button>
               </div>
               <div class="field">
-                保存位置<button class="pathbtn" @click="dirField = 'parent'">
-                  <FolderOpen /><span class="crop">{{ parent || '选择目录' }}</span
+                保存位置<button class="pathbtn" @click="dirField = 'extract'">
+                  <FolderOpen /><span class="crop">{{ extractParent || '选择目录' }}</span
                   ><ChevronRight />
                 </button>
               </div>
@@ -982,7 +924,7 @@ function verify(p) {
               <label><input type="checkbox" v-model="group" />每个包使用独立子目录</label>
               <label><input type="checkbox" v-model="strip" />移除包内唯一的外层文件夹</label>
               <label class="field"
-                >包内目标重名时<select v-model="conflict">
+                >包内目标重名时<select v-model="conflict" aria-label="包内目标重名时">
                   <option value="rename">自动编号，保留全部</option>
                   <option value="skip">跳过后来的同名项</option>
                 </select></label
@@ -990,59 +932,26 @@ function verify(p) {
             </fieldset>
             <footer>
               <span class="muted grow">预览不会修改 NAS 文件</span
-              ><button class="primary" :disabled="!!busy || !parent || !extractName" @click="plan">
+              ><button
+                class="primary"
+                :disabled="!!busy || !extractParent || !extractName"
+                @click="plan"
+              >
                 预览解压<ArrowRight />
               </button>
             </footer>
           </template>
-          <template v-else>
-            <div class="pad wrap">
-              <strong><FolderInput />{{ parent }} / {{ extractName }}</strong>
-              <p>
-                {{ resultPlans ? '已提取' : '准备提取' }} {{ usable.length }} 项 ·
-                {{ totalSize(usable) }} · {{ mapped.filter((e) => e.conflict).length }} 项重名
-              </p>
-            </div>
-            <div class="scroll">
-              <template v-for="p in resultPlans || plans">
-                <p class="alert pad" v-if="p.error">{{ base(p.path) }} · {{ p.error }}</p>
-                <p class="hint" v-else-if="p.wrapper">
-                  {{ base(p.path) }} · {{ strip ? '移除' : '保留' }}外层目录 {{ p.wrapper }}
-                </p>
-              </template>
-              <div class="mapgrid colhead"><span>来源 / 包内路径</span><span>最终相对路径</span></div>
-              <div class="mapgrid fileline" v-for="e in mapped.slice(0, mappingLimit)">
-                <div>
-                  <small>{{ base(e.source) }}</small
-                  >{{ e.path }}
-                </div>
-                <div :class="{ changed: e.conflict }">
-                  {{ e.target || '跳过'
-                  }}<small v-if="e.conflict">{{ e.target ? '重名 · 已编号' : '重名' }}</small>
-                </div>
-              </div>
-              <button class="more" v-if="mapped.length > mappingLimit" @click="mappingLimit += 300">
-                显示更多
-              </button>
-            </div>
-            <footer v-if="!resultPlans">
-              <span class="muted grow">有错误的压缩包将跳过</span
-              ><button
-                :disabled="!!busy"
-                @click="
-                  () => {
-                    plans = null
-                    resetMessages()
-                  }
-                "
-              >
-                返回调整</button
-              ><button class="primary" :disabled="!!busy || !usable.length" @click="extract">
-                确认提取
-              </button>
-            </footer>
-            <footer v-else><button @click="close">完成</button></footer>
-          </template>
+          <ExtractionPlan
+            v-else
+            :plans="resultPlans || plans"
+            :finished="!!resultPlans"
+            :strip="strip"
+            :destination="extractParent + '/' + extractName"
+            :locked="!!busy"
+            @back="adjustPlan"
+            @confirm="extract"
+            @close="close"
+          />
         </template>
         <template v-if="modal === 'watch'">
           <fieldset class="form scroll" :disabled="!!busy">
@@ -1071,8 +980,8 @@ function verify(p) {
               </button>
             </div>
             <div class="field">
-              保存位置<button class="pathbtn" @click="dirField = 'parent'">
-                <FolderInput /><span class="crop">{{ parent || '选择来源目录以外的位置' }}</span
+              保存位置<button class="pathbtn" @click="dirField = 'watch'">
+                <FolderInput /><span class="crop">{{ watchParent || '选择来源目录以外的位置' }}</span
                 ><ChevronRight />
               </button>
             </div>
@@ -1091,6 +1000,7 @@ function verify(p) {
                 }}<input type="number" v-model.number="quota" min="1" max="100"
               /></label>
             </div>
+            <p v-if="invalidQuota" class="alert">数量上限请输入 1 至 100 的整数。</p>
             <label v-if="watchMode === 'extract'"
               ><input v-model="includeExisting" type="checkbox" />同时处理已有压缩包</label
             >
@@ -1106,7 +1016,7 @@ function verify(p) {
             <span class="grow muted">关闭窗口后继续，登录失效或服务重启后停止。</span>
             <button
               class="primary"
-              :disabled="!!busy || !parent || !watchSource || quota < 1 || quota > 100"
+              :disabled="!!busy || !watchParent || !watchSource || invalidQuota"
               @click="startWatch"
             >
               开启监控
@@ -1151,9 +1061,15 @@ function verify(p) {
           </h2>
           <h3>打开与搜索</h3>
           <p>
-            支持 ZIP、7z、RAR、TAR，以及 GZ、BZ2、XZ、ZST 压缩的 TAR 或单个文件。分卷放在同一目录，从 .001
-            或第一个 RAR
+            支持 ZIP、7z、RAR、TAR，以及 GZ、BZ2、XZ、ZST 压缩的 TAR 或单个文件。分卷放在同一目录，从
+            .001 或第一个 RAR
             打开。跨包搜索默认读取当前列表中的包，也可先勾选范围。切换编码会重新载入目录并清空选择。
+          </p>
+          <p>
+            选择「平铺」可列出所有层级的文件。点列名切换排序，排序不改变重名处理顺序。在预览里可用左右方向键逐个查看，勾选「加入已选」后，关闭预览并点「查看已选」核对全部项目。
+          </p>
+          <p>
+            筛选会保留已选项。提取时优先处理全部已选项，未勾选时处理全部匹配项。解压预览中的搜索和「仅看重名」只影响显示范围。
           </p>
           <h3>提取与创建</h3>
           <p>
@@ -1162,7 +1078,8 @@ function verify(p) {
             表示不分卷。
           </p>
           <p>
-            展开高级参数可设密码、分卷和压缩等级。ZIP、7z 使用内置 7-Zip。ZIP 密码含非 ASCII
+            创建压缩包时，可先按名称筛选，再点「批量添加」，每次最多添加 100
+            项。展开高级参数可设密码、分卷和压缩等级。ZIP、7z 使用内置 7-Zip。ZIP 密码含非 ASCII
             字符时使用兼容编码器，只能选标准或仅存储。7z 固实适合大量相似文件，非固实方便逐个提取。TAR
             系列不加密、不分卷。TAR.XZ 字典越大，所需内存越多。勾选内容校验会在写入前解码，逐文件核对
             SHA-256，耗时较长。
@@ -1175,7 +1092,7 @@ function verify(p) {
           </p>
           <h3>目录监控</h3>
           <p>
-            按名称、大小和修改时间检测变化。监控解压默认只处理新到或有变化的包。当前目录的分卷需放在一起，缺卷补齐后会重新检测。单包失败会记录原因，同一版本不重复尝试。达到设定数量上限后停止。
+            失败记录可点「手动提取」，补充密码或调整编码，预览后再确认。按名称、大小和修改时间检测变化。监控解压默认只处理新到或有变化的包。当前目录的分卷需放在一起，缺卷补齐后会重新检测。单包失败会记录原因，同一版本不重复尝试。达到设定数量上限后停止。
           </p>
           <p>
             密码保留在本页内存。刷新页面可清除密码。
@@ -1184,11 +1101,7 @@ function verify(p) {
         </div>
       </Modal>
       <Modal v-if="dirField" title="选择目录" @close="dirField = ''">
-        <Picker
-          mode="dir"
-          :initial="(dirField === 'parent' ? parent : watchSource) || dir"
-          @select="setDir"
-        />
+        <Picker mode="dir" :initial="directories[dirField].value || dir" @select="setDir" />
       </Modal>
       <Modal v-if="editing.length" title="压缩包设置" @close="editing = []">
         <div class="scroll form">

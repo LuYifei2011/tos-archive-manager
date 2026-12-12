@@ -266,6 +266,13 @@ func (a *api) runJob(r *http.Request, j *job, in Input) {
 		j.result = result
 		j.work = dir
 		j.Message = "已完成"
+		if verification, ok := result.(report); ok {
+			if verification.Match {
+				j.Message = "SHA-256 与清单一致"
+			} else {
+				j.Message = "SHA-256 不匹配，请检查文件与清单"
+			}
+		}
 		if catalogs, ok := result.([]Catalog); ok {
 			failed := 0
 			for _, c := range catalogs {

@@ -1,3 +1,4 @@
+export const downloadLimit = 512 * 1024 ** 2
 export const base = (p) => p.split('/').at(-1)
 export const stem = (p) => base(p).replace(/(\.part0*1)?\.(tar\.(?:gz|xz|bz2|zst)|\w+)(\.001)?$/i, '')
 export function bytes(n) {
@@ -10,18 +11,18 @@ export function bytes(n) {
   return n.toFixed(n >= 100 ? 0 : 1) + ' ' + ['B', 'KiB', 'MiB', 'GiB', 'TiB'][u]
 }
 export const clock = (s) => new Date(s).toLocaleTimeString('zh-CN', { hour12: false })
+const kinds = new Map()
+for (const [label, extensions] of Object.entries({
+  图片: 'jpg jpeg png webp gif bmp avif',
+  文本: 'txt md csv json xml log yml yaml ini js ts py go html css toml sql srt sh conf readme license',
+  文档: 'pdf xlsx docx pptx xls doc ppt odt',
+  影音: 'mp3 wav flac mp4 mov mkv webm',
+})) {
+  for (const ext of extensions.split(' ')) kinds.set(ext, label)
+}
 export function kind(p) {
   const ext = base(p).split('.').at(-1).toLowerCase()
-  if ('jpg jpeg png webp gif bmp avif'.split(' ').includes(ext)) return '图片'
-  if (
-    'txt md csv json xml log yml yaml ini js ts py go html css toml sql srt sh conf readme license'
-      .split(' ')
-      .includes(ext)
-  )
-    return '文本'
-  if ('pdf xlsx docx pptx xls doc ppt odt'.split(' ').includes(ext)) return '文档'
-  if ('mp3 wav flac mp4 mov mkv webm'.split(' ').includes(ext)) return '影音'
-  return '其他'
+  return kinds.get(ext) || '其他'
 }
 export const actionNames = {
   inspect: '读取目录',
@@ -61,6 +62,8 @@ export async function api(route, params = {}) {
   return data
 }
 
+export const nameOrder = new Intl.Collator('zh-CN', { numeric: true })
+
 // A selection is identified by both archive and inner path.
 export function tree(catalog) {
   const nodes = new Map()
@@ -86,7 +89,7 @@ export function tree(catalog) {
   for (const entry of catalog.entries || []) Object.assign(ensure(entry.path), entry)
   const leaves = []
   function visit(group) {
-    group.sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name, 'zh-CN'))
+    group.sort((a, b) => Number(b.dir) - Number(a.dir) || nameOrder.compare(a.name, b.name))
     for (const node of group) {
       node.start = leaves.length
       if (node.children.length) visit(node.children)

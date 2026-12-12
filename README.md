@@ -2,19 +2,29 @@
 
 归档工坊是 TOS 7 桌面上的压缩文件管理器。可以从一批压缩包中找文件，合并提取到新目录，还可以监控收件目录，自动解压新到的文件，或监控项目目录，在文件被改动或移除后找回上一个版本。
 
-## 安装 1.0.0
+## 1.1.0 新功能
 
-1. 按 TNAS 架构选择 [x86-64 安装包](https://github.com/LuYifei2011/tos-archive-manager/releases/download/v1.0.0/archive-manager_1.0.0_amd64.deb) 或 [ARM64 安装包](https://github.com/LuYifei2011/tos-archive-manager/releases/download/v1.0.0/archive-manager_1.0.0_arm64.deb)，核对 [SHA-256](https://github.com/LuYifei2011/tos-archive-manager/releases/download/v1.0.0/SHA256SUMS)。
+- **找文件**　单包可在目录树和平铺列表间切换。点列名可按名称、路径、来源或大小排序。跨包搜索可限定来源。排序只影响显示，合并时原有的重名处理顺序不变。
+- **看内容**　用预览底部的箭头或键盘左右键翻阅当前列表里的文件，在预览中勾选「加入已选」。预览里的下载和提取只处理当前文件。要一起处理，请关闭预览，点「查看已选」核对和移除项目，再下载或提取。
+- **查重名**　在解压预览或结果中搜索压缩包名称、原路径或最终路径，勾选「仅看重名」可单独核对编号或跳过的项目。确认提取会执行完整方案，需修改提取范围时请返回文件列表调整勾选。
+- **批量打包**　先按名称筛选目录，再点「批量添加」，每次最多添加 100 项，跳过已添加的来源，保留编辑过的包内路径。创建、提取和监控各自保留本页的保存位置。
+- **处理监控异常**　从自动解压失败记录点「手动提取」，检查当前文件与目标目录，按需填密码或改编码，预览后再确认。快照核验在最近任务中保留摘要比对结果。
+
+## 安装 1.1.0
+
+[版本说明](https://github.com/LuYifei2011/tos-archive-manager/releases/tag/v1.1.0) · [隐私政策](https://raw.githubusercontent.com/LuYifei2011/tos-archive-manager/v1.1.0/public/privacy.txt) · [问题反馈](https://github.com/LuYifei2011/tos-archive-manager/issues)
+
+1. 按 TNAS 架构选择 [x86-64 安装包](https://github.com/LuYifei2011/tos-archive-manager/releases/download/v1.1.0/archive-manager_1.1.0_amd64.deb) 或 [ARM64 安装包](https://github.com/LuYifei2011/tos-archive-manager/releases/download/v1.1.0/archive-manager_1.1.0_arm64.deb)，核对 [SHA-256](https://github.com/LuYifei2011/tos-archive-manager/releases/download/v1.1.0/SHA256SUMS)。
 2. 在 TOS 应用中心手动安装并启用，给需要使用的用户授予应用访问权限。从 TOS 桌面打开「归档工坊」。应用使用当前登录用户的文件权限，无需配置单独的 NAS 账号、固定输出共享目录或 TCP 端口。
-3. 把 [验收样本](https://github.com/LuYifei2011/tos-archive-manager/releases/download/v1.0.0/acceptance-kit.zip) 解开到自己可读写的内部共享目录。先按 [人工验收 A](docs/ACCEPTANCE.md#a--浏览下载写回-nas) 打开设计素材并提取一张图片，在系统文件管理器里确认结果，再测试跨包搜索、监控归档和监控解压。
+3. 把 [验收样本](https://github.com/LuYifei2011/tos-archive-manager/releases/download/v1.1.0/acceptance-kit.zip) 解开到自己可读写的内部共享目录。先按 [人工验收 A](docs/ACCEPTANCE.md#a--浏览下载写回-nas) 打开设计素材并提取一张图片，在系统文件管理器里确认结果，再测试跨包搜索、监控归档和监控解压。
 
 构建目录中的包和样本可按下文重新生成。界面为简体中文，优先跟随 TOS 桌面的深浅色设置，无法读取时跟随浏览器。移动入口默认关闭。升级会停止已有任务与监控，请待任务结束后升级。重新启用后需重新创建监控，已写入共享文件夹的结果保留。
 
 ## 常用操作
 
-下图为 F4-424 Pro 的跨包解压预览，使用 0.4.0 与随附验收样本。两个来源的同名清单都保留在目标目录。
+下图为 1.1.0 使用随附验收样本的本地跨包解压预览。两个来源的同名清单都保留在目标目录。
 
-![跨包解压前核对同名清单](docs/screens/0.4.0/tnas/plan.jpg)
+![跨包解压前核对同名清单](docs/screens/1.1.0/plan.png)
 
 - **浏览与提取**　点开 ZIP、7z、RAR、TAR 或单文件压缩流（GZ、BZ2、XZ、ZST），勾选文件或整个子树。点文件名预览图片或文本。旧 ZIP 可切换 GB18030、Big5 等编码。单文件下载保持原样，多项下载会生成新 ZIP。
 - **跨包搜索**　在当前目录勾选压缩包，点「跨包搜索」，输入包内路径或文件名片段，选择文件类型。未勾选时查找当前列表里的包。每条结果保留来源，筛选后已选项仍保留。

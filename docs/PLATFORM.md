@@ -48,7 +48,7 @@ TOS 托管静态资源。应用采用 TOS App Kit 的标题栏，在右上角为
 
 ### 安装目录
 
-专用服务账号与组均为 `archive-manager`。安装钩子设置应用专用数据目录的组权限，业务服务不以 root 启动。系统目录只读，唯一声明的可写路径是 `/usr/local/archive-manager/data`。服务在其中创建自己所有的 `work` 目录，权限 0700，用作压缩处理、预览和下载的临时工作区。任务可能同时占用原包、展开内容及输出包的空间，安装卷与输出卷都应留足空间。重新启动会清理遗留的 `work/job-*`。卸载钩子清理应用安装目录中的临时数据和界面，保留 NAS 共享中的成品和待核对目录。
+专用服务账号与组均为 `archive-manager`。安装钩子设置应用专用数据目录的组权限，业务服务不以 root 启动。应用继承 systemd 通过 `archive-manager.socket` 建立的监听描述符，不自行在 `/var/api` 创建文件。服务的系统目录只读，唯一声明的可写路径是 `/usr/local/archive-manager/data`。服务在其中创建自己所有的 `work` 目录，权限 0700，用作压缩处理、预览和下载的临时工作区。任务可能同时占用原包、展开内容及输出包的空间，安装卷与输出卷都应留足空间。重新启动会清理遗留的 `work/job-*`。卸载钩子清理应用安装目录中的临时数据和界面，保留 NAS 共享中的成品和待核对目录。
 
 ## 排查
 
@@ -79,7 +79,15 @@ go run ./server --files-root .cache/example --port 18948
 go test -race ./...
 go vet ./...
 python3 scripts/build-package.py
-python3 scripts/verify-package.py build/archive-manager_1.0.0_*.deb
+python3 scripts/verify-package.py build/archive-manager_1.1.0_*.deb
+```
+
+在有 Chrome 和 `playwright-core` 的本机，可设置 `NODE_PATH` 指向包含该依赖的 `node_modules` 目录，再测试桌面窗口和真实的本地读写。后一个脚本创建临时目录、启动随机本地端口的开发服务，校验同名文件去向、批量打包与监控目录隔离，结束时清理本次样本。
+
+```sh
+python3 scripts/acceptance-kit.py
+node scripts/smoke-window.cjs
+node scripts/smoke-selection.cjs
 ```
 
 构建脚本生成两种架构的完整 Deb、包内版本记录与许可、`build/SHA256SUMS`。静态验包检查 Deb 元数据、ELF 架构、摘要、服务身份、图标和页面资源。发布前还应运行[官方自检工具](https://github.com/terramaster-tos/tos-app-pkg-tools/tree/main/TOSAppSelfTestingTool)的 `-c`，并在每种架构的 TNAS 上手装最终包。安装包的帮助入口指向项目仓库。应用内可离线查看使用说明和隐私政策。
@@ -92,7 +100,7 @@ python3 scripts/verify-package.py build/archive-manager_1.0.0_*.deb
 for arch in amd64 arm64; do
   docker run --rm --platform linux/$arch --network none --user 65534:65534 \
     --tmpfs /usr/local/archive-manager:exec,uid=65534,gid=65534 \
-    -v "$PWD/build/archive-manager_1.0.0_$arch.deb:/pkg.deb:ro" \
+    -v "$PWD/build/archive-manager_1.1.0_$arch.deb:/pkg.deb:ro" \
     -v "$PWD/scripts/smoke-linux.py:/test.py:ro" \
     --entrypoint /bin/sh tos-cli-accept:$arch -ec '
       dpkg-deb -x /pkg.deb /tmp/pkg

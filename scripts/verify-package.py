@@ -56,8 +56,8 @@ def verify(file):
         conf = json.loads(read("config.ini"))
         require(conf["id"] == conf["user"] == ID and conf["platform"] == platform
                 and conf["version"] == version and conf["path"] == f"/{ID}/", "TOS identity mismatch")
-        if version == "1.0.0":
-            require(conf.get("beta") is False, "1.0.0 must be stable")
+        if version in ("1.0.0", "1.1.0"):
+            require(conf.get("beta") is False, f"{version} must be stable")
             require(conf.get("help") == "https://github.com/LuYifei2011/tos-archive-manager", "wrong help link")
         require(ET.fromstring(read(conf["icon"].lstrip("/"))).tag.endswith("svg"), "icon missing")
         require(b"[zh-cn]" in read(ID + ".lang") and b"[en-us]" in read(ID + ".lang"), "missing translations")
