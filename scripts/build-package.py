@@ -17,7 +17,7 @@ BUILD = ROOT / "build"
 ID = "archive-manager"
 VERSION = json.loads((ROOT / "package.json").read_text())["version"]
 PUBLISHER = "Lu Yifei"
-HELP = "https://github.com/LuYifei2011/tos-archive-manager"
+HELP = "https://luyifei2011.github.io/tos-archive-manager/"
 TITLE = "Archive Studio"
 DESC = "Browse and search archives, extract selected files, create encrypted archives, and monitor folders for snapshots or automatic extraction on TOS."
 ARCHES = {"amd64": "x86_64", "arm64": "aarch64"}
@@ -41,9 +41,9 @@ def languages():
     for locale in locales:
         name, description = translations.get(locale, (TITLE, DESC))
         notes = {
-            "zh-cn": "新增来源筛选、排序、连续预览、已选清单、解压重名筛选与批量添加。各操作独立记住保存位置。",
-            "zh-hk": "新增來源篩選、排序、連續預覽、已選清單、解壓縮同名篩選與批次加入。各操作分別記住儲存位置。",
-        }.get(locale, "Filter by archive, sort entries, browse previews, review selections and conflicts, and add files in batches. Each workflow remembers its own destination.")
+            "zh-cn": "修复 TOS 安装命令冲突、升级后页面缓存和卸载残留的 socket 链接。",
+            "zh-hk": "修正 TOS 安裝指令衝突、升級後頁面快取和解除安裝後殘留的 socket 連結。",
+        }.get(locale, "Fix TOS installer conflicts, stale pages after upgrades and socket links left on uninstall.")
         yield "[" + locale + "]"
         for k, v in dict(name=name, auth=PUBLISHER, descript=description, release_note=notes, important="").items():
             yield f"{k} = {json.dumps(v, ensure_ascii=False)}"

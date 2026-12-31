@@ -2,6 +2,8 @@ module tos-archive-manager
 
 go 1.26.0
 
+toolchain go1.27.5
+
 require (
 	github.com/LuYifei2011/tos-app-kit/go v0.3.2
 	github.com/klauspost/compress v1.20.2

@@ -11,6 +11,7 @@ import sys
 import tarfile
 import xml.etree.ElementTree as ET
 
+ROOT = Path(__file__).resolve().parents[1]
 ID = "archive-manager"
 BASE = "./usr/local/" + ID + "/"
 
@@ -45,7 +46,12 @@ def verify(file):
         for script in ["postinst", "prerm", "postrm"]:
             m = tar.getmember("./" + script)
             require(m.mode == 0o755, "unusable " + script)
-            subprocess.run(["bash", "-n"], input=tar.extractfile(m).read(), check=True)
+            content = tar.extractfile(m).read()
+            if version == json.loads((ROOT / "package.json").read_text())["version"]:
+                require(content == (ROOT / "packaging/debian" / script).read_bytes(), f"Stale hook: {script}")
+            subprocess.run(["bash", "-n"], input=content, check=True)
+            require(not any(line.lstrip().startswith(b"install ") for line in content.splitlines()),
+                    f"{script} must avoid the TOS install wrapper")
 
     with members(part("data.tar.gz")) as tar:
         def read(rel):
@@ -56,10 +62,16 @@ def verify(file):
         conf = json.loads(read("config.ini"))
         require(conf["id"] == conf["user"] == ID and conf["platform"] == platform
                 and conf["version"] == version and conf["path"] == f"/{ID}/", "TOS identity mismatch")
-        if version in ("1.0.0", "1.1.0"):
+        if tuple(map(int, version.split("."))) >= (1, 1, 1):
+            require(conf.get("beta") is False, f"{version} must be stable")
+            require(conf.get("help") == "https://luyifei2011.github.io/tos-archive-manager/", "wrong public help link")
+        elif version in ("1.0.0", "1.1.0"):
             require(conf.get("beta") is False, f"{version} must be stable")
             require(conf.get("help") == "https://github.com/LuYifei2011/tos-archive-manager", "wrong help link")
         require(ET.fromstring(read(conf["icon"].lstrip("/"))).tag.endswith("svg"), "icon missing")
+        help_text = (ROOT / "docs/index.html").read_text()
+        require('id="privacy"' in help_text and 'id="start"' in help_text and "隐私政策" in help_text,
+                "Public help must include usage and privacy sections")
         require(b"[zh-cn]" in read(ID + ".lang") and b"[en-us]" in read(ID + ".lang"), "missing translations")
         binary = read("bin/" + ID)
         require(binary[:6] == b"\x7fELF\x02\x01" and int.from_bytes(binary[18:20], "little") == elf, "wrong binary")

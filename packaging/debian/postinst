@@ -26,14 +26,17 @@ configure)
     case "$group_gid" in
         ''|0|*[!0-9]*) echo "archive-manager: dedicated group must have a non-root GID" >&2; exit 1 ;;
     esac
-    install -d -m 0770 -o root -g archive-manager "$app/data"
+    # TOS may put its /usr/sbin/install wrapper first in PATH.
+    /usr/bin/install -d -m 0770 -o root -g archive-manager "$app/data"
     # Publish the static directory served by TOS.
     if [ -d "$app/webui.previous" ] && [ ! -d "$app/webui" ]; then mv "$app/webui.previous" "$app/webui"; fi
     rm -rf -- "$app/webui.next" "$app/webui.previous"
-    install -d -m 0755 "$app/webui.next"
+    /usr/bin/install -d -m 0755 "$app/webui.next"
     trap 'rm -rf -- "$app/webui.next"' 0
     tar -xjf "$app/webui.bz2" -C "$app/webui.next"
     test -f "$app/webui.next/index.html"
+    # Epoch timestamps collide in TOS's ETag when asset names change but HTML size does not.
+    touch -m "$app/webui.next/index.html"
     if [ -d "$app/webui" ]; then mv "$app/webui" "$app/webui.previous"; fi
     if ! mv "$app/webui.next" "$app/webui"; then
         if [ -d "$app/webui.previous" ]; then mv "$app/webui.previous" "$app/webui"; fi

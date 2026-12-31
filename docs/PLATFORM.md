@@ -61,7 +61,7 @@ TOS 托管静态资源。应用采用 TOS App Kit 的标题栏，在右上角为
 
 ## 开发与打包
 
-在项目根目录使用 Go 1.27.4、Node.js 24、npm、Python 3.10+、ar 和 Bash。设备运行时不依赖这些构建工具。构建前将 [7-Zip 26.06](https://github.com/ip7z/7zip/releases/tag/26.06) 的 Linux 原包 `7z2606-linux-x64.tar.xz` 和 `7z2606-linux-arm64.tar.xz` 放入项目的 `.cache/`，也可复用工作区 `cli/.cache` 内按摘要命名的文件。构建与验包脚本依据 `packaging/7zip.json` 检查原包、解出的 7zzs、架构、执行权限和许可。无需在 TNAS 上安装 CLI 应用。
+在项目根目录使用 Go 1.27.5、Node.js 24、npm、Python 3.10+、ar 和 Bash。设备运行时不依赖这些构建工具。构建前将 [7-Zip 26.06](https://github.com/ip7z/7zip/releases/tag/26.06) 的 Linux 原包 `7z2606-linux-x64.tar.xz` 和 `7z2606-linux-arm64.tar.xz` 放入项目的 `.cache/`，也可复用工作区 `cli/.cache` 内按摘要命名的文件。构建与验包脚本依据 `packaging/7zip.json` 检查原包、解出的 7zzs、架构、执行权限和许可。无需在 TNAS 上安装 CLI 应用。
 
 本地开发和 Go 测试在 macOS 需要 Homebrew 的 `7zz`。Linux 使用固定路径 `/usr/local/archive-manager/bin/7zzs`，建议按下方步骤在容器内测试。前端使用 TOS App Kit 的 GitHub Release 包。先核对 package-lock.json 中的远程依赖地址和完整性摘要，再允许 npm 按锁文件安装。
 
@@ -79,7 +79,7 @@ go run ./server --files-root .cache/example --port 18948
 go test -race ./...
 go vet ./...
 python3 scripts/build-package.py
-python3 scripts/verify-package.py build/archive-manager_1.1.0_*.deb
+python3 scripts/verify-package.py build/archive-manager_1.1.1_*.deb
 ```
 
 在有 Chrome 和 `playwright-core` 的本机，可设置 `NODE_PATH` 指向包含该依赖的 `node_modules` 目录，再测试桌面窗口和真实的本地读写。后一个脚本创建临时目录、启动随机本地端口的开发服务，校验同名文件去向、批量打包与监控目录隔离，结束时清理本次样本。
@@ -100,7 +100,7 @@ node scripts/smoke-selection.cjs
 for arch in amd64 arm64; do
   docker run --rm --platform linux/$arch --network none --user 65534:65534 \
     --tmpfs /usr/local/archive-manager:exec,uid=65534,gid=65534 \
-    -v "$PWD/build/archive-manager_1.1.0_$arch.deb:/pkg.deb:ro" \
+    -v "$PWD/build/archive-manager_1.1.1_$arch.deb:/pkg.deb:ro" \
     -v "$PWD/scripts/smoke-linux.py:/test.py:ro" \
     --entrypoint /bin/sh tos-cli-accept:$arch -ec '
       dpkg-deb -x /pkg.deb /tmp/pkg

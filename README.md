@@ -2,6 +2,10 @@
 
 归档工坊是 TOS 7 桌面上的压缩文件管理器。可以从一批压缩包中找文件，合并提取到新目录，还可以监控收件目录，自动解压新到的文件，或监控项目目录，在文件被改动或移除后找回上一个版本。
 
+## 1.1.1 安装与卸载修复
+
+本版修复了安装时的同名命令冲突和升级后可能继续加载旧页面的问题。卸载时会移除指向本应用的 socket 软链接。[使用帮助与隐私政策](https://luyifei2011.github.io/tos-archive-manager/)
+
 ## 1.1.0 新功能
 
 - **找文件**　单包可在目录树和平铺列表间切换。点列名可按名称、路径、来源或大小排序。跨包搜索可限定来源。排序只影响显示，合并时原有的重名处理顺序不变。
@@ -10,13 +14,13 @@
 - **批量打包**　先按名称筛选目录，再点「批量添加」，每次最多添加 100 项，跳过已添加的来源，保留编辑过的包内路径。创建、提取和监控各自保留本页的保存位置。
 - **处理监控异常**　从自动解压失败记录点「手动提取」，检查当前文件与目标目录，按需填密码或改编码，预览后再确认。快照核验在最近任务中保留摘要比对结果。
 
-## 安装 1.1.0
+## 安装 1.1.1
 
-[版本说明](https://github.com/LuYifei2011/tos-archive-manager/releases/tag/v1.1.0) · [隐私政策](https://raw.githubusercontent.com/LuYifei2011/tos-archive-manager/v1.1.0/public/privacy.txt) · [问题反馈](https://github.com/LuYifei2011/tos-archive-manager/issues)
+[版本说明](https://github.com/LuYifei2011/tos-archive-manager/releases/tag/v1.1.1) · [隐私政策](https://raw.githubusercontent.com/LuYifei2011/tos-archive-manager/v1.1.1/public/privacy.txt) · [问题反馈](https://github.com/LuYifei2011/tos-archive-manager/issues)
 
-1. 按 TNAS 架构选择 [x86-64 安装包](https://github.com/LuYifei2011/tos-archive-manager/releases/download/v1.1.0/archive-manager_1.1.0_amd64.deb) 或 [ARM64 安装包](https://github.com/LuYifei2011/tos-archive-manager/releases/download/v1.1.0/archive-manager_1.1.0_arm64.deb)，核对 [SHA-256](https://github.com/LuYifei2011/tos-archive-manager/releases/download/v1.1.0/SHA256SUMS)。
+1. 按 TNAS 架构选择 [x86-64 安装包](https://github.com/LuYifei2011/tos-archive-manager/releases/download/v1.1.1/archive-manager_1.1.1_amd64.deb) 或 [ARM64 安装包](https://github.com/LuYifei2011/tos-archive-manager/releases/download/v1.1.1/archive-manager_1.1.1_arm64.deb)，核对 [SHA-256](https://github.com/LuYifei2011/tos-archive-manager/releases/download/v1.1.1/SHA256SUMS)。
 2. 在 TOS 应用中心手动安装并启用，给需要使用的用户授予应用访问权限。从 TOS 桌面打开「归档工坊」。应用使用当前登录用户的文件权限，无需配置单独的 NAS 账号、固定输出共享目录或 TCP 端口。
-3. 把 [验收样本](https://github.com/LuYifei2011/tos-archive-manager/releases/download/v1.1.0/acceptance-kit.zip) 解开到自己可读写的内部共享目录。先按 [人工验收 A](docs/ACCEPTANCE.md#a--浏览下载写回-nas) 打开设计素材并提取一张图片，在系统文件管理器里确认结果，再测试跨包搜索、监控归档和监控解压。
+3. 把 [验收样本](https://github.com/LuYifei2011/tos-archive-manager/releases/download/v1.1.1/acceptance-kit.zip) 解开到自己可读写的内部共享目录。先按 [人工验收 A](docs/ACCEPTANCE.md#a--浏览下载写回-nas) 打开设计素材并提取一张图片，在系统文件管理器里确认结果，再测试跨包搜索、监控归档和监控解压。
 
 构建目录中的包和样本可按下文重新生成。界面为简体中文，优先跟随 TOS 桌面的深浅色设置，无法读取时跟随浏览器。移动入口默认关闭。升级会停止已有任务与监控，请待任务结束后升级。重新启用后需重新创建监控，已写入共享文件夹的结果保留。
 
